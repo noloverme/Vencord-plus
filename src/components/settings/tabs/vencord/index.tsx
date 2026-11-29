@@ -58,7 +58,7 @@ type KeysOfType<Object, Type> = {
 
 function Switches() {
     // "locale" subscription so all titles re-render on language switch
-    const settings = useSettings(["useQuickCss", "enableReactDevtools", "frameless", "nativeTitleBar", "transparent", "winCtrlQ", "disableMinSize", "locale"]);
+    const settings = useSettings(["useQuickCss", "disableBackgroundOptimization", "enableReactDevtools", "frameless", "nativeTitleBar", "transparent", "winCtrlQ", "disableMinSize", "locale"]);
     const { disableAnalytics } = NoTrack.settings.use(["disableAnalytics"]);
 
     const Switches = [
@@ -77,6 +77,12 @@ function Switches() {
             title: t("Block Discord Analytics", "Блокировать аналитику Discord"),
             description: t(NoTrack.settings.def.disableAnalytics.description, "Блокировать аналитику Discord. Отключите, если хотите, чтобы бейджи отслеживали прогресс (напр. часы стриминга)."),
             restartRequired: NoTrack.settings.def.disableAnalytics.restartNeeded,
+        },
+        IS_DISCORD_DESKTOP && {
+            key: "disableBackgroundOptimization",
+            title: "Disable Background Optimization",
+            description: "Keeps the app window updating even when it is not fully focused. Solves Discord unloading / disconnecting",
+            restartRequired: true
         },
         IS_DISCORD_DESKTOP && {
             key: "nativeTitleBar",
