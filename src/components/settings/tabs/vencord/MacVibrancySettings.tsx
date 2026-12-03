@@ -7,9 +7,9 @@
 import { useSettings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { Heading } from "@components/Heading";
+import { Margins } from "@components/margins";
 import { IS_MAC } from "@utils/constants";
 import { t } from "@utils/locale";
-import { Margins } from "@utils/margins";
 import { identity } from "@utils/misc";
 import { Select } from "@webpack/common";
 

@@ -26,6 +26,7 @@ import { Card } from "@components/Card";
 import { Divider } from "@components/Divider";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { Heading } from "@components/Heading";
+import { Margins } from "@components/margins";
 import { Paragraph } from "@components/Paragraph";
 import { SettingsTab, wrapTab } from "@components/settings/tabs/BaseTab";
 import { ChangeList } from "@utils/ChangeList";
@@ -34,7 +35,6 @@ import { isTruthy } from "@utils/guards";
 import { t } from "@utils/locale";
 import { tpDescription } from "@utils/localePlugins";
 import { Logger } from "@utils/Logger";
-import { Margins } from "@utils/margins";
 import { classes } from "@utils/misc";
 import { PluginTarget } from "@utils/pluginTargets";
 import { promptToRestart } from "@utils/promptToRestart";
@@ -273,7 +273,7 @@ function PluginSettings() {
 
             <ErrorBoundary noop>
                 <TextInput
-                    inputClassName={cl("filter-control")}
+                    style={{ height: 40 }}
                     placeholder={t("Search for a plugin...", "Найти плагин...")}
                     value={searchValue.value}
                     onChange={onSearch}
