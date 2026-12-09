@@ -420,7 +420,7 @@ async function handleSendVote(requestId: string | undefined, payload: Record<str
         : `<@${rawUserIds[0]}> ${helloKittyEmoji} <@${rawUserIds[1]}>`;
 
     try {
-        await RestAPI.post({
+        const res = await RestAPI.post({
             url: Constants.Endpoints.MESSAGES(channelId),
             body: {
                 content,
@@ -428,7 +428,22 @@ async function handleSendVote(requestId: string | undefined, payload: Record<str
             }
         });
 
-        sendActionResult(requestId, "send_vote", true, channelId, channel?.name ?? null, null);
+        const messageId = res?.body?.id as string | undefined;
+        let reactionWarning: string | null = null;
+
+        if (messageId) {
+            const reaction = (payload?.reaction as string | undefined)?.trim() || "❤️";
+            try {
+                await RestAPI.put({
+                    url: `/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(reaction)}/@me`
+                });
+            } catch (reactionErr) {
+                reactionWarning = mapApiError(reactionErr);
+                logger.debug("Failed to add vote reaction", reactionErr);
+            }
+        }
+
+        sendActionResult(requestId, "send_vote", true, channelId, channel?.name ?? null, reactionWarning);
     } catch (err) {
         sendActionResult(requestId, "send_vote", false, null, null, mapApiError(err));
     }
