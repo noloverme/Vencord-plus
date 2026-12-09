@@ -11,6 +11,8 @@ import definePlugin, { OptionType } from "@utils/types";
 import { Channel, Message, VoiceState } from "@vencord/discord-types";
 import {
     ChannelStore,
+    Constants,
+    EmojiStore,
     GuildMemberStore,
     GuildRoleStore,
     RestAPI,
@@ -40,6 +42,13 @@ const DEFAULT_CHAT_CHANNEL_IDS = [
     "1553717425361522729",
     "1553717555674222622"
 ].join(",");
+
+const DEFAULT_VOTE_CHANNEL_ID = "1553717553526743080";
+const EMOJI_SOURCE_GUILD_ID = "984879183719198750";
+const KNOWN_EMOJI_IDS: Record<string, string> = {
+    red_heart: "1575203772936757480",
+    "32813hellokitty": "1553748284214878299"
+};
 
 interface RoleInfo {
     id: string;
@@ -364,6 +373,67 @@ async function handleSuppressFromStage(requestId: string | undefined, payload: R
     }
 }
 
+function formatCustomEmoji(emoji: { id: string; name: string; animated?: boolean; }): string {
+    return `<${emoji.animated ? "a" : ""}:${emoji.name}:${emoji.id}>`;
+}
+
+function resolveCustomEmoji(name: string, guildId: string | null | undefined, fallback: string): string {
+    if (guildId) {
+        const guildEmoji = EmojiStore.getGuildEmoji(guildId)?.find(e => e.name === name);
+        if (guildEmoji) return formatCustomEmoji(guildEmoji);
+    }
+
+    const sourceEmoji = EmojiStore.getGuildEmoji(EMOJI_SOURCE_GUILD_ID)?.find(e => e.name === name);
+    if (sourceEmoji) return formatCustomEmoji(sourceEmoji);
+
+    const knownId = KNOWN_EMOJI_IDS[name];
+    if (knownId) {
+        const cached = EmojiStore.getCustomEmojiById(knownId);
+        return cached ? formatCustomEmoji(cached) : `<:${name}:${knownId}>`;
+    }
+
+    const anyEmoji = EmojiStore.getGuildEmoji(null)?.find(e => e.name === name);
+    if (anyEmoji) return formatCustomEmoji(anyEmoji);
+
+    return fallback;
+}
+
+async function handleSendVote(requestId: string | undefined, payload: Record<string, any>) {
+    const channelId = (payload?.channelId as string | undefined)?.trim() || DEFAULT_VOTE_CHANNEL_ID;
+    const rawUserIds = Array.isArray(payload?.userIds)
+        ? payload.userIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        : [];
+
+    if (rawUserIds.length === 0) {
+        sendActionResult(requestId, "send_vote", false, null, null, "INVALID_PAYLOAD");
+        return;
+    }
+
+    const channel = ChannelStore.getChannel(channelId);
+    const guildId = (payload?.guildId as string | undefined) ?? channel?.guild_id ?? SelectedGuildStore.getGuildId() ?? null;
+
+    const redHeartEmoji = resolveCustomEmoji("red_heart", guildId, "❤️");
+    const helloKittyEmoji = resolveCustomEmoji("32813hellokitty", guildId, ":32813hellokitty:");
+
+    const content = rawUserIds.length === 1
+        ? `<@${rawUserIds[0]}> ${redHeartEmoji}`
+        : `<@${rawUserIds[0]}> ${helloKittyEmoji} <@${rawUserIds[1]}>`;
+
+    try {
+        await RestAPI.post({
+            url: Constants.Endpoints.MESSAGES(channelId),
+            body: {
+                content,
+                allowed_mentions: { users: rawUserIds }
+            }
+        });
+
+        sendActionResult(requestId, "send_vote", true, channelId, channel?.name ?? null, null);
+    } catch (err) {
+        sendActionResult(requestId, "send_vote", false, null, null, mapApiError(err));
+    }
+}
+
 function handleIncomingMessage(rawData: string) {
     let command: IncomingCommand;
     try {
@@ -377,6 +447,8 @@ function handleIncomingMessage(rawData: string) {
         void handleMoveToFreeRoom(requestId, payload);
     } else if (action === "suppress_from_stage") {
         void handleSuppressFromStage(requestId, payload);
+    } else if (action === "send_vote") {
+        void handleSendVote(requestId, payload);
     }
 }
 
