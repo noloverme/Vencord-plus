@@ -8,7 +8,7 @@ import { definePluginSettings } from "@api/Settings";
 import { Devs } from "@utils/constants";
 import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType } from "@utils/types";
-import { Channel, VoiceState } from "@vencord/discord-types";
+import { Channel, Message, VoiceState } from "@vencord/discord-types";
 import {
     ChannelStore,
     GuildMemberStore,
@@ -33,6 +33,12 @@ const DEFAULT_ROOM_CHANNEL_IDS = [
     "1553717504067633172",
     "1553717513613738075",
     "1553717518818873385"
+].join(",");
+
+const DEFAULT_CHAT_CHANNEL_IDS = [
+    "1553717559843491840",
+    "1553717425361522729",
+    "1553717555674222622"
 ].join(",");
 
 interface RoleInfo {
@@ -90,6 +96,12 @@ const settings = definePluginSettings({
             if (isRunning) sendStageSync();
         }
     },
+    chatChannelIds: {
+        type: OptionType.STRING,
+        description: "Comma or newline separated text channel IDs to broadcast messages from",
+        default: DEFAULT_CHAT_CHANNEL_IDS,
+        multiline: true
+    },
     maxOccupancyForFreeRoom: {
         type: OptionType.SLIDER,
         description: "Maximum number of users in a room to consider it free",
@@ -127,8 +139,8 @@ let isRunning = false;
 let wasInStage = false;
 const voiceChannelMap = new Map<string, string | null>();
 
-function parseRoomChannelIds(): string[] {
-    return settings.store.roomChannelIds
+function parseChannelIds(raw: string): string[] {
+    return raw
         .split(/[\s,]+/)
         .map(id => id.trim())
         .filter(Boolean);
@@ -203,7 +215,7 @@ function getStageSpeakers(channelId: string | null | undefined, guildId: string 
 
 function getFreeRooms(guildId: string | null | undefined): Array<{ channel: Channel; count: number; }> {
     const maxOccupancy = settings.store.maxOccupancyForFreeRoom ?? 1;
-    const roomIds = parseRoomChannelIds();
+    const roomIds = parseChannelIds(settings.store.roomChannelIds);
     const freeRooms: Array<{ channel: Channel; count: number; }> = [];
 
     for (const roomId of roomIds) {
@@ -228,7 +240,7 @@ function getCurrentChannelContext() {
     const guildId = channel?.guild_id ?? SelectedGuildStore.getGuildId() ?? null;
     const isStage = isStageChannel(channel);
     const speakers = isStage ? getStageSpeakers(channelId, guildId) : [];
-    const freeRoomsCount = getFreeRooms(guildId).length;
+    const freeRoomsCount = getFreeRooms(channel?.guild_id ?? null).length;
 
     return {
         currentUserId,
@@ -464,6 +476,22 @@ export default definePlugin({
     settings,
 
     flux: {
+        CONNECTION_OPEN() {
+            if (!isRunning) return;
+            initVoiceChannelMap();
+            sendSyncState();
+        },
+
+        GUILD_CREATE({ guild }: { guild?: { id?: string; }; }) {
+            if (!isRunning || !guild?.id) return;
+            const roomIds = parseChannelIds(settings.store.roomChannelIds);
+            const hasWatchedRoom = roomIds.some(id => ChannelStore.getChannel(id)?.guild_id === guild.id);
+            if (hasWatchedRoom) {
+                initVoiceChannelMap();
+                sendSyncState();
+            }
+        },
+
         VOICE_STATE_UPDATES({ voiceStates }: VoiceStateUpdateEvent) {
             if (!isRunning || !voiceStates?.length) return;
 
@@ -471,7 +499,7 @@ export default definePlugin({
             const myChannelId = SelectedChannelStore.getVoiceChannelId() ?? null;
             const myChannel = myChannelId ? ChannelStore.getChannel(myChannelId) : null;
             const myIsStage = isStageChannel(myChannel);
-            const roomIds = new Set(parseRoomChannelIds());
+            const roomIds = new Set(parseChannelIds(settings.store.roomChannelIds));
 
             let shouldSendStageSync = false;
 
@@ -515,6 +543,47 @@ export default definePlugin({
                 sendStageSync();
             }
             sendSyncState();
+        },
+
+        MESSAGE_CREATE({ message, optimistic }: { message: Message; optimistic?: boolean; }) {
+            if (!isRunning || optimistic || !message?.channel_id) return;
+
+            const chatIds = new Set(parseChannelIds(settings.store.chatChannelIds));
+            if (!chatIds.has(message.channel_id)) return;
+
+            const channel = ChannelStore.getChannel(message.channel_id);
+            const guildId = channel?.guild_id ?? null;
+            const authorId = message.author?.id ?? "";
+            const user = authorId && UserStore.getUser(authorId)
+                ? buildUserInfo(guildId, authorId)
+                : {
+                    userId: authorId,
+                    username: message.author?.username ?? "",
+                    displayName: message.author?.globalName || message.author?.username || authorId,
+                    avatarUrl: "",
+                    roles: guildId && authorId ? getMemberRoles(guildId, authorId) : []
+                };
+
+            const timestamp = message.timestamp instanceof Date
+                ? message.timestamp.toISOString()
+                : (message.timestamp ?? new Date().toISOString());
+
+            sendJson("chat_message", {
+                guildId,
+                channelId: message.channel_id,
+                channelName: channel?.name ?? "",
+                messageId: message.id,
+                content: message.content ?? "",
+                timestamp,
+                attachments: (message.attachments ?? []).map(att => ({
+                    id: att.id,
+                    filename: att.filename,
+                    url: att.url,
+                    contentType: att.content_type ?? null
+                })),
+                hasEmbeds: Boolean(message.embeds?.length),
+                user
+            });
         }
     },
 
