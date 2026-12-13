@@ -74,25 +74,44 @@ function getLogs() {
     return [...logs];
 }
 
+function tryGet<T>(fn: () => T): T | null {
+    try {
+        return fn();
+    } catch {
+        return null;
+    }
+}
+
 function getModules() {
     let api: any = RestAPI;
     if (!api?.get || !api?.post) {
-        api = findByProps("get", "post", "put") ?? find((m: any) => typeof m?.get === "function" && typeof m?.post === "function");
+        api = tryGet(() => findByProps("get", "post", "put"))
+            ?? tryGet(() => find((m: any) => typeof m?.get === "function" && typeof m?.post === "function"));
     }
 
-    let questsStore: any = findStore("QuestsStore");
+    let questsStore: any = tryGet(() => findStore("QuestsStore"));
     if (!questsStore?.quests && !questsStore?.getQuest) {
-        questsStore = find((m: any) => m && (m.getQuest || m.__proto__?.getQuest) && (m.quests || m.claimedQuests));
+        questsStore = tryGet(() => findByProps("getQuest"))
+            ?? tryGet(() => find((m: any) => m && (m.getQuest || m.__proto__?.getQuest) && (m.quests || m.claimedQuests)));
     }
 
-    let appStreamingStore: any = ApplicationStreamingStore ?? findStore("ApplicationStreamingStore") ?? findByProps("getStreamerActiveStreamMetadata");
-    let runningGameStore: any = RunningGameStore ?? findStore("RunningGameStore") ?? findByProps("getRunningGames");
-    let channelStore: any = ChannelStore ?? findStore("ChannelStore") ?? findByProps("getSortedPrivateChannels");
-    let guildChannelStore: any = GuildChannelStore ?? findStore("GuildChannelStore") ?? findByProps("getAllGuilds");
-    let fluxDispatcher: any = FluxDispatcher ?? findByProps("dispatch", "subscribe");
+    let appStreamingStore: any = ApplicationStreamingStore
+        ?? tryGet(() => findStore("ApplicationStreamingStore"))
+        ?? tryGet(() => findByProps("getStreamerActiveStreamMetadata"));
+    let runningGameStore: any = RunningGameStore
+        ?? tryGet(() => findStore("RunningGameStore"))
+        ?? tryGet(() => findByProps("getRunningGames"));
+    let channelStore: any = ChannelStore
+        ?? tryGet(() => findStore("ChannelStore"))
+        ?? tryGet(() => findByProps("getSortedPrivateChannels"));
+    let guildChannelStore: any = GuildChannelStore
+        ?? tryGet(() => findStore("GuildChannelStore"))
+        ?? tryGet(() => findByProps("getAllGuilds"));
+    let fluxDispatcher: any = FluxDispatcher
+        ?? tryGet(() => findByProps("dispatch", "subscribe"));
 
     // Fallback: search webpack chunk cache directly if needed
-    if (!questsStore || !api) {
+    if (!questsStore || !api || !appStreamingStore || !runningGameStore || !channelStore || !guildChannelStore || !fluxDispatcher) {
         try {
             const wpChunk = (window as any).webpackChunkdiscord_app;
             if (wpChunk) {

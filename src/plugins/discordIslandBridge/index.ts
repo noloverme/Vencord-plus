@@ -224,7 +224,8 @@ function getStageSpeakers(channelId: string | null | undefined, guildId: string 
 
 function getFreeRooms(guildId: string | null | undefined): Array<{ channel: Channel; count: number; }> {
     const maxOccupancy = settings.store.maxOccupancyForFreeRoom ?? 1;
-    const roomIds = parseChannelIds(settings.store.roomChannelIds);
+    const parsedRoomIds = parseChannelIds(settings.store.roomChannelIds);
+    const roomIds = parsedRoomIds.length > 0 ? parsedRoomIds : parseChannelIds(DEFAULT_ROOM_CHANNEL_IDS);
     const freeRooms: Array<{ channel: Channel; count: number; }> = [];
 
     for (const roomId of roomIds) {
@@ -249,7 +250,13 @@ function getCurrentChannelContext() {
     const guildId = channel?.guild_id ?? SelectedGuildStore.getGuildId() ?? null;
     const isStage = isStageChannel(channel);
     const speakers = isStage ? getStageSpeakers(channelId, guildId) : [];
-    const freeRoomsCount = getFreeRooms(channel?.guild_id ?? null).length;
+    const freeRoomEntries = getFreeRooms(channel?.guild_id ?? null);
+    const freeRooms = freeRoomEntries.map(({ channel: room, count }) => ({
+        id: room.id,
+        name: room.name || room.id,
+        occupancy: count
+    }));
+    const freeRoomsCount = freeRooms.length;
 
     return {
         currentUserId,
@@ -257,6 +264,7 @@ function getCurrentChannelContext() {
         channelId,
         isStage,
         speakers,
+        freeRooms,
         freeRoomsCount
     };
 }
@@ -284,6 +292,7 @@ function sendStageSync() {
         channelId: ctx.channelId,
         isStage: ctx.isStage,
         speakers: ctx.speakers,
+        freeRooms: ctx.freeRooms,
         freeRoomsCount: ctx.freeRoomsCount
     });
 }
@@ -316,6 +325,7 @@ function sendActionResult(
 async function handleMoveToFreeRoom(requestId: string | undefined, payload: Record<string, any>) {
     const guildId = payload?.guildId as string | undefined;
     const userId = payload?.userId as string | undefined;
+    const targetChannelId = payload?.targetChannelId as string | undefined;
 
     if (!guildId || !userId) {
         sendActionResult(requestId, "move_to_free_room", false, null, null, "INVALID_PAYLOAD");
@@ -328,9 +338,14 @@ async function handleMoveToFreeRoom(requestId: string | undefined, payload: Reco
         return;
     }
 
-    const target = settings.store.roomSelectionStrategy === "least_occupied"
-        ? [...freeRooms].sort((a, b) => a.count - b.count)[0]
-        : freeRooms[0];
+    const explicitTarget = targetChannelId
+        ? freeRooms.find(r => r.channel.id === targetChannelId)
+        : undefined;
+
+    const target = explicitTarget
+        ?? (settings.store.roomSelectionStrategy === "least_occupied"
+            ? [...freeRooms].sort((a, b) => a.count - b.count)[0]
+            : freeRooms[0]);
 
     try {
         await RestAPI.patch({
