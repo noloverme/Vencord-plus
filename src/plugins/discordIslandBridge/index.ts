@@ -87,6 +87,13 @@ interface VoiceChannelSelectEvent {
     guildId: string | null;
 }
 
+interface ReactionUpdateEvent {
+    channelId?: string;
+    messageId?: string;
+    userId?: string;
+    emoji?: { id?: string | null; name?: string | null; animated?: boolean; };
+}
+
 const settings = definePluginSettings({
     wsUrl: {
         type: OptionType.STRING,
@@ -670,13 +677,79 @@ export default definePlugin({
                 ? message.timestamp.toISOString()
                 : (message.timestamp ?? new Date().toISOString());
 
+            const content = message.content ?? "";
+            const mentions: Record<string, { displayName: string; colorHex?: string; }> = {};
+            const mentionRoles: Record<string, { name: string; colorHex?: string; }> = {};
+            const mentionChannels: Record<string, { name: string; guildId?: string; }> = {};
+
+            for (const mUser of message.mentions ?? []) {
+                if (!mUser?.id) continue;
+                const uInfo = buildUserInfo(guildId, mUser.id);
+                const topRole = uInfo.roles[0];
+                mentions[mUser.id] = {
+                    displayName: uInfo.displayName || mUser.globalName || mUser.username || mUser.id,
+                    colorHex: topRole?.colorHex
+                };
+            }
+
+            for (const match of content.matchAll(/<@!?(\d+)>/g)) {
+                const uid = match[1];
+                if (!mentions[uid]) {
+                    const uInfo = buildUserInfo(guildId, uid);
+                    mentions[uid] = {
+                        displayName: uInfo.displayName,
+                        colorHex: uInfo.roles[0]?.colorHex
+                    };
+                }
+            }
+
+            if (guildId) {
+                const rolesSnapshot = GuildRoleStore.getRolesSnapshot(guildId);
+                for (const match of content.matchAll(/<@&(\d+)>/g)) {
+                    const rid = match[1];
+                    if (mentionRoles[rid]) continue;
+                    const role = rolesSnapshot?.[rid] ?? GuildRoleStore.getRole(guildId, rid);
+                    if (role) {
+                        const colorHex = role.colorString
+                            || (role.color > 0 ? `#${role.color.toString(16).padStart(6, "0")}` : undefined);
+                        mentionRoles[rid] = { name: role.name, colorHex };
+                    }
+                }
+            }
+
+            for (const match of content.matchAll(/<#(\d+)>/g)) {
+                const cid = match[1];
+                if (mentionChannels[cid]) continue;
+                const ch = ChannelStore.getChannel(cid);
+                if (ch) {
+                    mentionChannels[cid] = {
+                        name: ch.name || cid,
+                        guildId: ch.guild_id ?? undefined
+                    };
+                }
+            }
+
+            const reactions = (message.reactions ?? []).map((r: any) => ({
+                emoji: {
+                    id: r.emoji?.id ?? null,
+                    name: r.emoji?.name ?? "",
+                    animated: Boolean(r.emoji?.animated)
+                },
+                count: Number(r.count) || 1,
+                me: Boolean(r.me)
+            }));
+
             sendJson("chat_message", {
                 guildId,
                 channelId: message.channel_id,
                 channelName: channel?.name ?? "",
                 messageId: message.id,
-                content: message.content ?? "",
+                content,
                 timestamp,
+                mentions,
+                mentionRoles,
+                mentionChannels,
+                reactions,
                 attachments: (message.attachments ?? []).map(att => ({
                     id: att.id,
                     filename: att.filename,
@@ -685,6 +758,56 @@ export default definePlugin({
                 })),
                 hasEmbeds: Boolean(message.embeds?.length),
                 user
+            });
+        },
+
+        MESSAGE_REACTION_ADD(event: ReactionUpdateEvent) {
+            if (!isRunning || !event?.channelId || !event?.messageId || !event?.emoji) return;
+            const chatIds = new Set(parseChannelIds(settings.store.chatChannelIds));
+            if (!chatIds.has(event.channelId)) return;
+
+            const currentUserId = UserStore.getCurrentUser()?.id ?? null;
+            sendJson("chat_reaction", {
+                channelId: event.channelId,
+                messageId: event.messageId,
+                action: "add",
+                me: Boolean(currentUserId && event.userId === currentUserId),
+                emoji: {
+                    id: event.emoji.id ?? null,
+                    name: event.emoji.name ?? "",
+                    animated: Boolean(event.emoji.animated)
+                }
+            });
+        },
+
+        MESSAGE_REACTION_REMOVE(event: ReactionUpdateEvent) {
+            if (!isRunning || !event?.channelId || !event?.messageId || !event?.emoji) return;
+            const chatIds = new Set(parseChannelIds(settings.store.chatChannelIds));
+            if (!chatIds.has(event.channelId)) return;
+
+            const currentUserId = UserStore.getCurrentUser()?.id ?? null;
+            sendJson("chat_reaction", {
+                channelId: event.channelId,
+                messageId: event.messageId,
+                action: "remove",
+                me: Boolean(currentUserId && event.userId === currentUserId),
+                emoji: {
+                    id: event.emoji.id ?? null,
+                    name: event.emoji.name ?? "",
+                    animated: Boolean(event.emoji.animated)
+                }
+            });
+        },
+
+        MESSAGE_REACTION_REMOVE_ALL(event: { channelId?: string; messageId?: string; }) {
+            if (!isRunning || !event?.channelId || !event?.messageId) return;
+            const chatIds = new Set(parseChannelIds(settings.store.chatChannelIds));
+            if (!chatIds.has(event.channelId)) return;
+
+            sendJson("chat_reaction", {
+                channelId: event.channelId,
+                messageId: event.messageId,
+                action: "clear"
             });
         }
     },
