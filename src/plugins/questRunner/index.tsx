@@ -16,7 +16,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Button } from "@components/Button";
 import { Flex } from "@components/Flex";
 import { Paragraph } from "@components/Paragraph";
 import { Devs } from "@utils/constants";
@@ -102,6 +101,9 @@ function getModules() {
                 if (wpRequire?.c) {
                     const modules = Object.values(wpRequire.c) as any[];
                     if (!api) {
+                        api = modules.find((x: any) => x?.exports?.Bo?.get)?.exports.Bo;
+                    }
+                    if (!api) {
                         for (const mod of modules) {
                             const exp = mod?.exports;
                             if (!exp) continue;
@@ -117,6 +119,9 @@ function getModules() {
                             }
                             if (api) break;
                         }
+                    }
+                    if (!questsStore) {
+                        questsStore = modules.find((x: any) => x?.exports?.A?.__proto__?.getQuest)?.exports.A;
                     }
                     if (!questsStore) {
                         for (const mod of modules) {
@@ -146,7 +151,7 @@ function getModules() {
                         channelStore = modules.find((x: any) => x?.exports?.A?.__proto__?.getAllThreadsForParent)?.exports.A;
                     }
                     if (!guildChannelStore) {
-                        guildChannelStore = modules.find((x: any) => x?.exports?.Ay?.getSFWDefaultChannel)?.exports.Ay;
+                        guildChannelStore = modules.find((x: any) => x?.exports?.A?.__proto__?.getSFWDefaultChannel)?.exports.A;
                     }
                     if (!fluxDispatcher) {
                         fluxDispatcher = modules.find((x: any) => x?.exports?.h?.__proto__?.flushWaitQueue)?.exports.h;
@@ -223,7 +228,9 @@ async function runQuests() {
         return;
     }
 
-    addLog(`Найдено квестов: ${quests.length}`);
+    const totalQuests = quests.length;
+    let completedCount = 0;
+    addLog(`Найдено принятых незавершённых квестов: ${totalQuests}`);
 
     const doJob = async () => {
         if (shouldStop) {
@@ -234,12 +241,13 @@ async function runQuests() {
         }
         const quest = quests.pop();
         if (!quest) {
-            addLog("Все квесты выполнены!");
+            addLog("Все принятые квесты выполнены!");
             isRunning = false;
             notify();
             return;
         }
 
+        completedCount++;
         const pid = Math.floor(Math.random() * 30000) + 1000;
         const { questName } = quest.config.messages;
         const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
@@ -249,7 +257,7 @@ async function runQuests() {
         const secondsNeeded = taskData.target;
         let secondsDone = quest.userStatus?.progress?.[taskName!]?.value ?? 0;
 
-        addLog(`Начинаем: ${questName} (тип: ${taskName})`);
+        addLog(`[${completedCount}/${totalQuests}] Начинаем: ${questName} (тип: ${taskName})`);
 
         const handleError = (err: any) => {
             addLog(`Ошибка "${questName}": ${err?.message ?? err}`);
@@ -337,10 +345,11 @@ async function runQuests() {
                             });
 
                             const fn = (data: any) => {
+                                if (shouldStop) return;
                                 const progress = quest.config.configVersion === 1
-                                    ? data.userStatus.streamProgressSeconds
-                                    : Math.floor(data.userStatus.progress.PLAY_ON_DESKTOP.value);
-                                addLog(`Прогресс: ${progress}/${secondsNeeded}`);
+                                    ? data?.userStatus?.streamProgressSeconds ?? 0
+                                    : Math.floor(data?.userStatus?.progress?.PLAY_ON_DESKTOP?.value ?? 0);
+                                addLog(`Прогресс игры: ${progress}/${secondsNeeded}`);
                                 if (progress >= secondsNeeded) {
                                     addLog("Квест выполнен! (игра)");
                                     currentCleanup?.();
@@ -383,11 +392,12 @@ async function runQuests() {
                     });
 
                     const fn = (data: any) => {
+                        if (shouldStop) return;
                         try {
                             const progress = quest.config.configVersion === 1
-                                ? data.userStatus.streamProgressSeconds
-                                : Math.floor(data.userStatus.progress.STREAM_ON_DESKTOP.value);
-                            addLog(`Прогресс стрим: ${progress}/${secondsNeeded}`);
+                                ? data?.userStatus?.streamProgressSeconds ?? 0
+                                : Math.floor(data?.userStatus?.progress?.STREAM_ON_DESKTOP?.value ?? 0);
+                            addLog(`Прогресс стрима: ${progress}/${secondsNeeded}`);
                             if (progress >= secondsNeeded) {
                                 addLog("Квест выполнен! (стрим)");
                                 currentCleanup?.();
@@ -520,11 +530,6 @@ function QuestModal(props: RenderModalProps) {
                 }
             ]}
         >
-            <Flex style={{ gap: 8, marginBottom: 12 }}>
-                <Button variant="positive" onClick={() => runQuests()} disabled={running}>Запустить</Button>
-                <Button variant="dangerPrimary" onClick={() => stopQuests()} disabled={!running}>Остановить</Button>
-                <Button variant="secondary" onClick={() => clearLogs()} disabled={logState.length === 0}>Очистить</Button>
-            </Flex>
             <div
                 ref={logBoxRef}
                 style={{
@@ -552,13 +557,23 @@ function QuestModal(props: RenderModalProps) {
     );
 }
 
+const POS_STORAGE_KEY = "vc-quest-runner-pos";
 let floatingBtn: HTMLButtonElement | null = null;
+
+function clampPosition(left: number, top: number, width: number, height: number) {
+    const maxLeft = Math.max(0, window.innerWidth - width);
+    const maxTop = Math.max(0, window.innerHeight - height);
+    return {
+        left: Math.min(Math.max(0, left), maxLeft),
+        top: Math.min(Math.max(0, top), maxTop)
+    };
+}
 
 function createFloatingButton() {
     if (floatingBtn || document.getElementById("vc-quest-runner-btn")) return;
     floatingBtn = document.createElement("button");
     floatingBtn.id = "vc-quest-runner-btn";
-    floatingBtn.innerHTML = `<img src="${EMOJI_URL}" style="width:20px;height:20px;vertical-align:middle;border-radius:50%;margin-right:6px;" alt="" />Выполнить задачи`;
+    floatingBtn.innerHTML = `<img src="${EMOJI_URL}" style="width:20px;height:20px;vertical-align:middle;border-radius:50%;margin-right:6px;pointer-events:none;" alt="" />Выполнить задачи`;
     floatingBtn.style.cssText = `
         position: fixed;
         bottom: 20px;
@@ -570,15 +585,89 @@ function createFloatingButton() {
         border-radius: 9999px;
         padding: 8px 14px;
         font-weight: 600;
-        cursor: pointer;
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
         display: flex;
         align-items: center;
         font-family: var(--font-primary);
     `;
+
+    try {
+        const saved = localStorage.getItem(POS_STORAGE_KEY);
+        if (saved) {
+            const { left, top } = JSON.parse(saved);
+            if (typeof left === "number" && typeof top === "number") {
+                floatingBtn.style.bottom = "auto";
+                floatingBtn.style.right = "auto";
+                floatingBtn.style.left = `${left}px`;
+                floatingBtn.style.top = `${top}px`;
+            }
+        }
+    } catch {}
+
+    let isDragging = false;
+    let hasDragged = false;
+    let startX = 0;
+    let startY = 0;
+    let startLeft = 0;
+    let startTop = 0;
+
+    floatingBtn.addEventListener("pointerdown", e => {
+        if (e.button !== 0 || !floatingBtn) return;
+        isDragging = true;
+        hasDragged = false;
+        const rect = floatingBtn.getBoundingClientRect();
+        startX = e.clientX;
+        startY = e.clientY;
+        startLeft = rect.left;
+        startTop = rect.top;
+        floatingBtn.style.cursor = "grabbing";
+        floatingBtn.setPointerCapture(e.pointerId);
+    });
+
+    floatingBtn.addEventListener("pointermove", e => {
+        if (!isDragging || !floatingBtn) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!hasDragged && Math.hypot(dx, dy) < 5) return;
+        hasDragged = true;
+
+        const rect = floatingBtn.getBoundingClientRect();
+        const { left, top } = clampPosition(startLeft + dx, startTop + dy, rect.width, rect.height);
+        floatingBtn.style.bottom = "auto";
+        floatingBtn.style.right = "auto";
+        floatingBtn.style.left = `${left}px`;
+        floatingBtn.style.top = `${top}px`;
+    });
+
+    const endDrag = (e: PointerEvent) => {
+        if (!isDragging || !floatingBtn) return;
+        isDragging = false;
+        floatingBtn.style.cursor = "grab";
+        if (floatingBtn.hasPointerCapture(e.pointerId)) {
+            floatingBtn.releasePointerCapture(e.pointerId);
+        }
+        if (hasDragged) {
+            const rect = floatingBtn.getBoundingClientRect();
+            const { left, top } = clampPosition(rect.left, rect.top, rect.width, rect.height);
+            try {
+                localStorage.setItem(POS_STORAGE_KEY, JSON.stringify({ left, top }));
+            } catch {}
+        }
+    };
+
+    floatingBtn.addEventListener("pointerup", endDrag);
+    floatingBtn.addEventListener("pointercancel", endDrag);
+
     floatingBtn.onclick = e => {
         e.preventDefault();
         e.stopPropagation();
+        if (hasDragged) {
+            hasDragged = false;
+            return;
+        }
         openModal(props => <QuestModal {...props} />);
     };
     document.body.appendChild(floatingBtn);
@@ -592,7 +681,7 @@ function removeFloatingButton() {
 
 export default definePlugin({
     name: "QuestRunner",
-    description: "Adds a 'Complete Tasks' button with logs for auto quests",
+    description: "Добавляет перемещаемую кнопку «Выполнить задачи» с окном логов для автовыполнения квестов",
     authors: [Devs.noloverme],
     tags: ["Utility"],
     toolboxActions: {
