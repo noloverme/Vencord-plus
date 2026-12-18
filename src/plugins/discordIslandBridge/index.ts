@@ -682,12 +682,14 @@ export default definePlugin({
             const mentionRoles: Record<string, { name: string; colorHex?: string; }> = {};
             const mentionChannels: Record<string, { name: string; guildId?: string; }> = {};
 
-            for (const mUser of message.mentions ?? []) {
-                if (!mUser?.id) continue;
-                const uInfo = buildUserInfo(guildId, mUser.id);
+            for (const mUser of (message.mentions ?? []) as Array<string | { id?: string; username?: string; globalName?: string; global_name?: string; }>) {
+                const uid = typeof mUser === "string" ? mUser : mUser?.id;
+                if (!uid) continue;
+                const uInfo = buildUserInfo(guildId, uid);
                 const topRole = uInfo.roles[0];
-                mentions[mUser.id] = {
-                    displayName: uInfo.displayName || mUser.globalName || mUser.username || mUser.id,
+                const fallbackName = typeof mUser === "string" ? uid : (mUser.globalName || mUser.global_name || mUser.username || uid);
+                mentions[uid] = {
+                    displayName: uInfo.displayName || fallbackName,
                     colorHex: topRole?.colorHex
                 };
             }
