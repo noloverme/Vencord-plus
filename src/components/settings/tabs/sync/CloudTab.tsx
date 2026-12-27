@@ -69,7 +69,7 @@ function CloudSetupSection() {
             <SectionHeading text={t("Cloud Integrations", "Облачная интеграция")} />
 
             <Paragraph size="md" className={Margins.bottom20}>
-                {t("Vencord comes with a cloud integration that adds goodies like settings sync across devices. It ", "В Vencord есть облачная интеграция: например, синхронизация настроек между устройствами. Она ")}<Link href="https://vencord.dev/cloud/privacy">{t("respects your privacy", "уважает приватность")}</Link>{t(", and the ", ", а ") }<Link href="https://github.com/Vencord/Backend">{t("source code", "исходный код")}</Link>{t(" is AGPL 3.0 licensed so you can host it yourself.", " под лицензией AGPL 3.0 — можно хостить самому.")}
+                {t("Vencord comes with a cloud integration that adds goodies like settings sync across devices. It ", "В Vencord есть облачная интеграция: например, синхронизация настроек между устройствами. Она ")}<Link href="https://vencord.dev/privacy">{t("respects your privacy", "уважает приватность")}</Link>{t(", and the ", ", а ")}<Link href="https://github.com/Vencord/Vencloud">{t("source code", "исходный код")}</Link>{t(" is AGPL 3.0 licensed so you can host it yourself.", " под лицензией AGPL 3.0 — можно хостить самому.")}
             </Paragraph>
             <FormSwitch
                 key="backend"
